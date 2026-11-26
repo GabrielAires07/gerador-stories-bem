@@ -305,7 +305,7 @@
             Usar sempre estes contatos fixos
           </label>
           <p class="text-[10px] text-zinc-500 pl-6">
-            Números brasileiros sem +55. Se desmarcar, contatos da mensagem colada têm prioridade.
+            Digite apenas os números (DDD + telefone) — formatação automática sem +55. Se desmarcar, contatos da mensagem colada têm prioridade.
           </p>
         </div>
       </div>
@@ -597,20 +597,47 @@ PREÇO: R$ 45,00`;
       return stripEmojis((str || '').replace(/[*_~`]/g, '')).trim();
     }
 
-    // Remove +55, 0055 ou 55 antes do DDD brasileiro (preservando DDD 55 válido)
+    // Padroniza telefone brasileiro automaticamente (remove +55/0055, aceita só dígitos e formata)
     function cleanBrazilianPhone(raw) {
       if (!raw) return '';
       let s = stripEmojis(String(raw)).trim();
       // Remove prefixo explícito +55 ou 0055
       s = s.replace(/^\s*(?:\+55|0055)[\s\-./]*/i, '');
-      // Se começar com 55 seguido de DDD + 8/9 dígitos (12 ou 13 dígitos no total)
-      const digitsOnly = s.replace(/\D/g, '');
-      if (digitsOnly.length >= 12 && digitsOnly.startsWith('55')) {
-        s = s.replace(/^\s*55[\s\-./]*/, '');
+
+      let digits = s.replace(/\D/g, '');
+      if (!digits) return '';
+
+      // Remove DDI 55 colado sem "+" quando tiver 12 ou 13 dígitos (preservando DDD 55)
+      if (digits.length >= 12 && digits.startsWith('55')) {
+        digits = digits.slice(2);
       }
-      // Normaliza espaços ao redor do DDD "(66)99696..." -> "(66) 99696..."
-      s = s.replace(/^\((\d{2})\)\s*/, '($1) ').replace(/\s{2,}/g, ' ').trim();
-      return s;
+
+      // Trata 0800 separadamente
+      if (digits.startsWith('0800')) {
+        digits = digits.slice(0, 11);
+        if (digits.length <= 4) return digits;
+        if (digits.length <= 7) return `${digits.slice(0, 4)} ${digits.slice(4)}`;
+        return `${digits.slice(0, 4)} ${digits.slice(4, 7)} ${digits.slice(7)}`;
+      }
+
+      // Remove zero à esquerda de discagem (ex: 034992203725 -> 34992203725)
+      if (digits.length >= 11 && digits.startsWith('0')) {
+        digits = digits.slice(1);
+      }
+
+      // Limita a 11 dígitos (DDD + 9 dígitos)
+      digits = digits.slice(0, 11);
+
+      if (digits.length <= 2) {
+        return `(${digits}`;
+      }
+      if (digits.length <= 6) {
+        return `(${digits.slice(0, 2)}) ${digits.slice(2)}`;
+      }
+      if (digits.length <= 10) {
+        return `(${digits.slice(0, 2)}) ${digits.slice(2, 6)}-${digits.slice(6)}`;
+      }
+      return `(${digits.slice(0, 2)}) ${digits.slice(2, 7)}-${digits.slice(7)}`;
     }
 
     function parseNumericPrice(valStr) {
@@ -684,7 +711,7 @@ PREÇO: R$ 45,00`;
 
     function isContactLine(line) {
       if (!line) return false;
-      return /(\+55\s*)?\(?\d{2}\)?\s*9?\d{4}[-\s]?\d{4}/.test(line);
+      return /(\+55\s*)?\(?\d{2}\)?\s*9?\.?\d{4}[-\s]?\d{4}/.test(line);
     }
 
     function isLabeledLine(line) {
@@ -729,7 +756,7 @@ PREÇO: R$ 45,00`;
           continue;
         }
         if (isContactLine(line) && !/^ORIGEM|^DESTINO|^PRE[CÇ]O|^VALOR/i.test(line)) {
-          const phoneMatch = line.match(/(\+55\s*)?\(?\d{2}\)?\s*9?\d{4}[-\s]?\d{4}/);
+          const phoneMatch = line.match(/(\+55\s*)?\(?\d{2}\)?\s*9?\.?\d{4}[-\s]?\d{4}/);
           if (phoneMatch) {
             const phone = cleanBrazilianPhone(phoneMatch[0]);
             let name = line.replace(phoneMatch[0], '').replace(/^[\s:/\-–|]+|[\s:/\-–|]+$/g, '').trim();
@@ -955,9 +982,10 @@ PREÇO: R$ 45,00`;
           const row = document.createElement('div');
           row.className = 'flex items-center gap-2';
           row.innerHTML = `
-            <input type="text" value="${escapeAttr(c.phone)}" placeholder="(66) 99696-4511"
-              oninput="updateContactField(${idx}, 'phone', this.value)"
-              onblur="this.value = state.fixedContacts[${idx}] ? state.fixedContacts[${idx}].phone : ''"
+            <input type="tel" inputmode="numeric" maxlength="16" autocomplete="tel"
+              value="${escapeAttr(c.phone)}" placeholder="(66) 99696-4511"
+              oninput="handlePhoneInput(${idx}, this)"
+              onblur="handlePhoneInput(${idx}, this)"
               class="w-[46%] bg-[#12151A] border border-[#272C36] rounded-lg px-2.5 py-2 text-xs text-zinc-100 focus:border-[#2E7D32] outline-none">
             <input type="text" value="${escapeAttr(c.name)}" placeholder="Nome (opcional)"
               oninput="updateContactField(${idx}, 'name', this.value)"
@@ -982,6 +1010,45 @@ PREÇO: R$ 45,00`;
 
     function escapeAttr(str) {
       return String(str || '').replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    }
+
+    function handlePhoneInput(idx, inputEl) {
+      if (!state.fixedContacts[idx] || !inputEl) return;
+
+      const rawVal = inputEl.value;
+      const caretPos = typeof inputEl.selectionStart === 'number' ? inputEl.selectionStart : rawVal.length;
+      const digitsBeforeCaret = rawVal.slice(0, caretPos).replace(/\D/g, '').length;
+
+      const formatted = cleanBrazilianPhone(rawVal);
+      if (inputEl.value !== formatted) {
+        inputEl.value = formatted;
+
+        // Reposiciona o cursor exatamente após a mesma quantidade de dígitos
+        if (document.activeElement === inputEl && inputEl.setSelectionRange) {
+          let seenDigits = 0;
+          let newCaretPos = formatted.length;
+          if (digitsBeforeCaret === 0) {
+            newCaretPos = 0;
+          } else {
+            for (let i = 0; i < formatted.length; i++) {
+              if (/\d/.test(formatted[i])) {
+                seenDigits++;
+                if (seenDigits >= digitsBeforeCaret) {
+                  newCaretPos = i + 1;
+                  break;
+                }
+              }
+            }
+          }
+          try {
+            inputEl.setSelectionRange(newCaretPos, newCaretPos);
+          } catch (e) {}
+        }
+      }
+
+      state.fixedContacts[idx].phone = formatted;
+      saveContactsToStorage();
+      renderAllCards();
     }
 
     function updateContactField(idx, field, value) {
@@ -1471,6 +1538,7 @@ PREÇO: R$ 45,00`;
           footerWaveBack: '#1B5E20',
           footerWaveFront: '#124117',
           footerText: '#FFFFFF',
+          footerPhoneColor: '#F0C74A',
           footerWaIcon: '#86EFAC',
           logoOnDark: false
         };
@@ -1500,6 +1568,7 @@ PREÇO: R$ 45,00`;
           footerWaveBack: '#163B1B',
           footerWaveFront: '#0F2913',
           footerText: '#FFFFFF',
+          footerPhoneColor: '#F0C74A',
           footerWaIcon: '#86EFAC',
           logoOnDark: true
         };
@@ -1529,6 +1598,7 @@ PREÇO: R$ 45,00`;
         footerWaveBack: '#154D1A',
         footerWaveFront: '#0E3312',
         footerText: '#FFFFFF',
+        footerPhoneColor: '#F0C74A',
         footerWaIcon: '#86EFAC',
         logoOnDark: true
       };
@@ -1536,10 +1606,10 @@ PREÇO: R$ 45,00`;
 
     function getFooterMetrics(contactCount) {
       if (contactCount === 0) return { waveHeight: 115, contentBottom: 1765 };
-      if (contactCount === 1) return { waveHeight: 165, contentBottom: 1720 };
-      if (contactCount === 2) return { waveHeight: 205, contentBottom: 1680 };
-      if (contactCount <= 4) return { waveHeight: 215, contentBottom: 1670 };
-      return { waveHeight: 255, contentBottom: 1630 };
+      if (contactCount === 1) return { waveHeight: 172, contentBottom: 1712 };
+      if (contactCount === 2) return { waveHeight: 218, contentBottom: 1668 };
+      if (contactCount <= 4) return { waveHeight: 228, contentBottom: 1658 };
+      return { waveHeight: 274, contentBottom: 1612 };
     }
 
     function renderStoryCanvas(canvas, load, contacts) {
@@ -1906,65 +1976,97 @@ PREÇO: R$ 45,00`;
 
       if (!contacts || contacts.length === 0) return;
 
-      const formatContactText = (c) => {
-        if (c.phone && c.name) return `${c.phone} / ${c.name.toUpperCase()}`;
-        return (c.phone || c.name || '').toUpperCase();
+      const getContactParts = (c) => {
+        const name = (c.name || '').trim().toUpperCase();
+        const phone = (c.phone || '').trim().toUpperCase();
+        if (name && phone) return { namePart: `${name}: `, phonePart: phone };
+        if (name) return { namePart: name, phonePart: '' };
+        return { namePart: '', phonePart: phone };
+      };
+
+      const measureContactPartsWidth = (parts, fontSize, iconGap) => {
+        const iconSize = Math.round(fontSize * 1.05);
+        ctx.font = `800 ${fontSize}px 'Montserrat', sans-serif`;
+        const nameW = parts.namePart ? ctx.measureText(parts.namePart).width : 0;
+        const phoneW = parts.phonePart ? ctx.measureText(parts.phonePart).width : 0;
+        return { iconSize, nameW, phoneW, totalW: iconSize + iconGap + nameW + phoneW };
+      };
+
+      const computeUniformFontSize = (list, maxWidth, maxFont, minFont, iconGap) => {
+        let fontSize = maxFont;
+        while (fontSize > minFont) {
+          const allFit = list.every((item) => {
+            const parts = getContactParts(item);
+            return measureContactPartsWidth(parts, fontSize, iconGap).totalW <= maxWidth;
+          });
+          if (allFit) break;
+          fontSize -= 1;
+        }
+        return fontSize;
       };
 
       const count = contacts.length;
+      const phoneColor = pal.footerPhoneColor || '#F0C74A';
 
       if (count === 1) {
-        const text = formatContactText(contacts[0]);
+        const parts = getContactParts(contacts[0]);
+        const iconGap = 16;
+        const fontSize = computeUniformFontSize(contacts, 980, 43, 25, iconGap);
+        const metrics = measureContactPartsWidth(parts, fontSize, iconGap);
+        const startX = 540 - metrics.totalW / 2;
         const rowY = topY + waveHeight * 0.56;
-        drawContactRowCentered(ctx, text, 540, rowY, 960, 38, 22, pal.footerText, pal.footerWaIcon);
+        drawContactRowStyled(ctx, parts, startX, rowY, fontSize, iconGap, pal.footerText, phoneColor, pal.footerWaIcon);
       } else if (count === 2) {
+        const iconGap = 16;
+        const fontSize = computeUniformFontSize(contacts, 980, 37, 22, iconGap);
+        const maxRowW = Math.max(...contacts.map((c) => measureContactPartsWidth(getContactParts(c), fontSize, iconGap).totalW));
+        const sharedStartX = 540 - maxRowW / 2;
         const baseY = topY + waveHeight * 0.41;
-        const stepY = 58;
+        const stepY = 65;
+
         contacts.forEach((c, i) => {
-          drawContactRowCentered(ctx, formatContactText(c), 540, baseY + i * stepY, 960, 33, 20, pal.footerText, pal.footerWaIcon);
+          drawContactRowStyled(ctx, getContactParts(c), sharedStartX, baseY + i * stepY, fontSize, iconGap, pal.footerText, phoneColor, pal.footerWaIcon);
         });
       } else {
-        // 3 to 6 contacts in 2 clean columns
+        // 3 to 6 contacts in 2 left-aligned columns (NOME branco: número amarelo-dourado)
         const rows = Math.ceil(count / 2);
-        const startY = rows === 2 ? topY + 86 : topY + 78;
-        const stepY = rows === 2 ? 58 : 52;
-        const colCenters = [285, 795];
-        const colMaxW = 460;
+        const startY = rows === 2 ? topY + 90 : topY + 82;
+        const stepY = rows === 2 ? 65 : 58;
+        const colStarts = [48, 558];
+        const colMaxW = 474;
+        const iconGap = 14;
+        const fontSize = computeUniformFontSize(contacts, colMaxW, 29, 18, iconGap);
 
         contacts.forEach((c, idx) => {
           const col = idx % 2;
           const row = Math.floor(idx / 2);
-          drawContactRowCentered(ctx, formatContactText(c), colCenters[col], startY + row * stepY, colMaxW, 26, 16, pal.footerText, pal.footerWaIcon);
+          drawContactRowStyled(ctx, getContactParts(c), colStarts[col], startY + row * stepY, fontSize, iconGap, pal.footerText, phoneColor, pal.footerWaIcon);
         });
       }
     }
 
-    function drawContactRowCentered(ctx, text, centerX, centerY, maxWidth, maxFont, minFont, textColor, iconColor) {
-      let fontSize = maxFont;
-      const iconGap = 14;
-      let iconSize = Math.round(fontSize * 1.05);
-
-      ctx.font = `800 ${fontSize}px 'Montserrat', sans-serif`;
-      let textW = ctx.measureText(text).width;
-
-      while (textW + iconSize + iconGap > maxWidth && fontSize > minFont) {
-        fontSize -= 2;
-        iconSize = Math.round(fontSize * 1.05);
-        ctx.font = `800 ${fontSize}px 'Montserrat', sans-serif`;
-        textW = ctx.measureText(text).width;
-      }
-
-      const totalW = iconSize + iconGap + textW;
-      const startX = centerX - totalW / 2;
+    function drawContactRowStyled(ctx, parts, startX, centerY, fontSize, iconGap, nameColor, phoneColor, iconColor) {
+      const iconSize = Math.round(fontSize * 1.05);
 
       // Clean stroke-only WhatsApp icon (no circle medal behind it)
       drawCleanVectorIcon(ctx, 'whatsapp', startX + iconSize / 2, centerY, iconSize, iconColor);
 
       ctx.font = `800 ${fontSize}px 'Montserrat', sans-serif`;
-      ctx.fillStyle = textColor;
       ctx.textAlign = 'left';
       ctx.textBaseline = 'middle';
-      ctx.fillText(text, startX + iconSize + iconGap, centerY + 1);
+
+      let curX = startX + iconSize + iconGap;
+
+      if (parts.namePart) {
+        ctx.fillStyle = nameColor;
+        ctx.fillText(parts.namePart, curX, centerY + 1);
+        curX += ctx.measureText(parts.namePart).width;
+      }
+
+      if (parts.phonePart) {
+        ctx.fillStyle = phoneColor;
+        ctx.fillText(parts.phonePart, curX, centerY + 1);
+      }
     }
 
     // =========================================================================
