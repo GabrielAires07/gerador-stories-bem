@@ -268,6 +268,10 @@
               <label class="text-[11px] font-semibold text-zinc-400 block mb-1">Valor do Frete (Deixe vazio p/ Sem Valor)</label>
               <input id="man-preco" type="text" placeholder="Ex: R$ 190,00" oninput="handleManualChange()" class="w-full bg-[#12151A] border border-[#272C36] rounded-lg px-3 py-2 text-xs text-zinc-100 focus:border-[#2E7D32] outline-none">
             </div>
+            <div class="sm:col-span-2">
+              <label class="text-[11px] font-semibold text-zinc-400 block mb-1">Informações Adicionais (Opcional)</label>
+              <input id="man-obs" type="text" placeholder="Ex: Carregamento aos finais de semana, Caixote cheio..." oninput="handleManualChange()" class="w-full bg-[#12151A] border border-[#272C36] rounded-lg px-3 py-2 text-xs text-zinc-100 focus:border-[#2E7D32] outline-none">
+            </div>
           </div>
         </div>
       </div>
@@ -467,6 +471,7 @@
       <ol class="list-decimal pl-4 space-y-2 text-zinc-300">
         <li><strong>Formato em 3 linhas:</strong> Cole cargas no formato <em>ORIGEM / X / DESTINO / PRODUTO / 3.000 TONS</em> ou listas com setas e rótulos.</li>
         <li><strong>Dois layouts automáticos:</strong> Com valor monetário gera o layout <em>FRETE DISPONÍVEL</em> (preço em destaque); sem valor gera <em>CARGA DISPONÍVEL</em> (rota ampla e volume total).</li>
+        <li><strong>Informações adicionais (opcional):</strong> Inclua uma linha extra ou <em>OBS: ...</em> no texto do WhatsApp (ex.: <em>Carregamento aos finais de semana</em>, <em>Caixote cheio</em>) ou digite direto abaixo de cada story. O campo só aparece na imagem quando preenchido.</li>
         <li><strong>Contatos sem +55:</strong> Adicione até 6 contatos fixos no rodapé ou remova todos para deixar o rodapé limpo.</li>
         <li><strong>Instalar no Android (Chrome):</strong> Toque em <em>Instalar App</em> no topo ou no menu do navegador &gt; <em>Instalar aplicativo</em>.</li>
         <li><strong>Instalar no iPhone (Safari):</strong> Toque em <em>Compartilhar</em> na barra inferior e escolha <em>Adicionar à Tela de Início</em>.</li>
@@ -714,12 +719,22 @@ PREÇO: R$ 45,00`;
       return /(\+55\s*)?\(?\d{2}\)?\s*9?\.?\d{4}[-\s]?\d{4}/.test(line);
     }
 
+    function isObsLabelLine(line) {
+      return /^(OBS\.?|OBSERVA[CÇ][AÃ]O|OBSERVA[CÇ][OÕ]ES|INFO\.?|INFORMA[CÇ][AÃ]O(\s+ADICIONAL)?|INFORMA[CÇ][OÕ]ES(\s+ADICIONAIS)?|DETALHES?|ADICIONAL|AVISO|ATEN[CÇ][AÃ]O|OBS\s+ADICIONAL)\s*[:\-]/i.test(line);
+    }
+
+    function isLikelyObsLine(line) {
+      if (!line) return false;
+      if (isObsLabelLine(line)) return true;
+      return /\b(CARREGAMENTO|CARREGA\s+(HOJE|AMANH[AÃ]|S[AÁ]BADO|DOMINGO|FINAL|FINAIS|24H|DIRETO)|DESCARGA|FINAL\s+DE\s+SEMANA|FINAIS\s+DE\s+SEMANA|FIM\s+DE\s+SEMANA|FDS|S[AÁ]BADO|DOMINGO|CAIXOTE\s+CHEIO|CAIXOTE|24\s*H(ORAS)?|AGENDAD[OA]|AGENDAMENTO|PED[AÁ]GIO|BALAN[CÇ]A|DI[AÁ]RIA|ESTADIA|PAGAMENTO|ADIANTAMENTO|PIX|SOMENTE\s+|APENAS\s+|OBRIGAT[OÓ]RI[OA]|LONAD[OA]|RASTREAD[OA]|RASTREADOR|SEGURO|URGENTE|EXIGE\s+|CADASTRO|LIBERA[CÇ][AÃ]O)\b/i.test(line);
+    }
+
     function isLabeledLine(line) {
-      return /^(ORIGEM|LOCAL\s+DE\s+COLETA|COLETA|DESTINO|LOCAL\s+DE\s+ENTREGA|ENTREGA|PRODUTO|CARGA|VE[IÍ]CULO|CAMINH[AÃ]O|CARROCERIA|PRE[CÇ]O|VALOR(\s+DO\s+FRETE)?|FRETE|VOLUME|TONELAGEM|QUANTIDADE|PESO|CONTATO)\s*[:\-]/i.test(line);
+      return /^(ORIGEM|LOCAL\s+DE\s+COLETA|COLETA|DESTINO|LOCAL\s+DE\s+ENTREGA|ENTREGA|PRODUTO|CARGA|VE[IÍ]CULO|CAMINH[AÃ]O|CARROCERIA|IMPLEMENTO|PRE[CÇ]O|VALOR(\s+DO\s+FRETE)?|FRETE|VOLUME|TONELAGEM|QUANTIDADE|PESO|CONTATO)\s*[:\-]/i.test(line) || isObsLabelLine(line);
     }
 
     function isSingleLineRoute(line) {
-      if (!line || isContactLine(line) || isLabeledLine(line)) return false;
+      if (!line || isContactLine(line) || isLabeledLine(line) || isLikelyObsLine(line)) return false;
       if (/➜|→|->|➡|=>/.test(line)) return true;
       if (/\s+[xX×]\s+/.test(line) && !/^\d+\s*[xX×]\s*\d+/.test(line)) return true;
       if (/\s+PARA\s+/i.test(line) && line.length < 85) return true;
@@ -728,7 +743,7 @@ PREÇO: R$ 45,00`;
 
     function looksLikeCityLine(line) {
       if (!line) return false;
-      if (isTonnageLine(line) || isPriceLine(line) || isVehicleLine(line) || isContactLine(line) || isLabeledLine(line)) return false;
+      if (isTonnageLine(line) || isPriceLine(line) || isVehicleLine(line) || isContactLine(line) || isLabeledLine(line) || isLikelyObsLine(line)) return false;
       if (/^[xX×]$/.test(line)) return false;
       return line.length >= 3 && line.length <= 60;
     }
@@ -814,7 +829,14 @@ PREÇO: R$ 45,00`;
         veiculo: '',
         volume: '',
         preco: '',
+        obs: '',
         hasPrice: false
+      };
+
+      const appendObs = (txt) => {
+        const cleanObs = cleanFormat(txt);
+        if (!cleanObs) return;
+        load.obs = load.obs ? `${load.obs} • ${cleanObs}` : cleanObs;
       };
 
       const used = new Array(lines.length).fill(false);
@@ -880,6 +902,12 @@ PREÇO: R$ 45,00`;
           used[i] = true;
           continue;
         }
+        if (isObsLabelLine(line)) {
+          const val = line.replace(/^(OBS\.?|OBSERVA[CÇ][AÃ]O|OBSERVA[CÇ][OÕ]ES|INFO\.?|INFORMA[CÇ][AÃ]O(\s+ADICIONAL)?|INFORMA[CÇ][OÕ]ES(\s+ADICIONAIS)?|DETALHES?|ADICIONAL|AVISO|ATEN[CÇ][AÃ]O|OBS\s+ADICIONAL)\s*[:\-]\s*/i, '').trim();
+          if (val) appendObs(val);
+          used[i] = true;
+          continue;
+        }
 
         // Rota na mesma linha (A X B, A ➜ B, A -> B, A PARA B)
         if (!load.origem && !load.destino && isSingleLineRoute(line)) {
@@ -916,7 +944,14 @@ PREÇO: R$ 45,00`;
           continue;
         }
 
-        // Restante: provavelmente Produto
+        // Observações / Informações adicionais típicas
+        if (isLikelyObsLine(line)) {
+          appendObs(line);
+          used[i] = true;
+          continue;
+        }
+
+        // Restante: Produto, Origem, Destino ou Informação Adicional extra
         if (!load.produto) {
           load.produto = line;
           used[i] = true;
@@ -925,6 +960,9 @@ PREÇO: R$ 45,00`;
           used[i] = true;
         } else if (!load.destino) {
           load.destino = line;
+          used[i] = true;
+        } else {
+          appendObs(line);
           used[i] = true;
         }
       }
@@ -1346,6 +1384,7 @@ PREÇO: R$ 45,00`;
       const veiculo = cleanFormat(document.getElementById('man-veiculo').value);
       const volume = cleanFormat(document.getElementById('man-volume').value);
       const rawPreco = cleanFormat(document.getElementById('man-preco').value);
+      const obs = cleanFormat(document.getElementById('man-obs').value);
       const hasPrice = Boolean(rawPreco && !/COMBINAR|CONSULTAR/i.test(rawPreco) && parseNumericPrice(rawPreco) !== null);
 
       if (!origem && !destino) {
@@ -1360,6 +1399,7 @@ PREÇO: R$ 45,00`;
           veiculo,
           volume,
           preco: hasPrice ? formatDisplayPrice(rawPreco) : '',
+          obs,
           hasPrice
         }];
       }
@@ -1472,6 +1512,14 @@ PREÇO: R$ 45,00`;
             </div>
           </div>
 
+          ${state.inputMode === 'whatsapp' ? `
+          <div class="w-full">
+            <input type="text" value="${escapeAttr(load.obs || '')}"
+              placeholder="Info adicional opcional (ex: Caixote cheio, FDS...)"
+              oninput="updateLoadObs(${index}, this.value)"
+              class="w-full bg-[#12151A] border border-[#272C36] rounded-lg px-2.5 py-1.5 text-[11px] text-zinc-200 placeholder-zinc-500 focus:border-[#2E7D32] outline-none transition">
+          </div>` : ''}
+
           <div class="grid grid-cols-3 gap-2 w-full pt-1">
             <button onclick="downloadSingleImage(${index})" class="bg-[#1B5E20] hover:bg-[#236E28] text-white font-bold text-xs py-2 rounded-lg transition flex items-center justify-center gap-1">
               <svg class="w-3.5 h-3.5 text-[#F5C542]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
@@ -1507,6 +1555,15 @@ PREÇO: R$ 45,00`;
           }
         });
       });
+    }
+
+    function updateLoadObs(index, rawValue) {
+      if (!state.parsedLoads[index]) return;
+      state.parsedLoads[index].obs = cleanFormat(rawValue);
+      const canvas = document.getElementById(`story-canvas-${index}`);
+      if (canvas) {
+        renderStoryCanvas(canvas, state.parsedLoads[index], getActiveContacts());
+      }
     }
 
     // =========================================================================
@@ -1750,12 +1807,13 @@ PREÇO: R$ 45,00`;
       if (load.veiculo) items.push({ icon: 'truck', label: 'VEÍCULO:', value: load.veiculo });
       if (load.produto) items.push({ icon: 'box', label: 'PRODUTO:', value: load.produto });
       if (load.volume) items.push({ icon: 'weight', label: 'VOLUME TOTAL:', value: load.volume });
+      if (load.obs) items.push({ icon: 'info', label: 'INFORMAÇÕES ADICIONAIS:', value: load.obs });
 
       const availH = bottomY - topY;
-      const priceH = items.length >= 6 ? 215 : 245;
-      const gap = items.length >= 6 ? 18 : 24;
+      const priceH = items.length >= 7 ? 195 : (items.length >= 6 ? 215 : 245);
+      const gap = items.length >= 7 ? 14 : (items.length >= 6 ? 18 : 24);
       const remainingForCards = availH - priceH - (items.length * gap);
-      const cardH = Math.max(108, Math.min(156, Math.floor(remainingForCards / Math.max(1, items.length))));
+      const cardH = Math.max(96, Math.min(156, Math.floor(remainingForCards / Math.max(1, items.length))));
 
       const totalBlockH = items.length * cardH + items.length * gap + priceH;
       let curY = topY + Math.max(0, Math.floor((availH - totalBlockH) / 2));
@@ -1791,16 +1849,20 @@ PREÇO: R$ 45,00`;
       if (load.entrega) extras.push({ icon: 'truck', label: 'LOCAL DE ENTREGA:', value: load.entrega });
       if (load.veiculo) extras.push({ icon: 'truck', label: 'VEÍCULO:', value: load.veiculo });
       if (load.produto) extras.push({ icon: 'box', label: 'PRODUTO:', value: load.produto });
+      if (load.obs) extras.push({ icon: 'info', label: 'INFORMAÇÕES ADICIONAIS:', value: load.obs });
 
-      const compact = extras.length >= 3;
-      const heroH = compact ? 310 : 370;
-      const highlightH = compact ? 225 : 265;
-      const ctaH = 92;
-      const gap = compact ? 20 : 28;
+      const isExtraDense = extras.length >= 4;
+      const isCompact = extras.length === 3;
+      const isMedium = extras.length === 2;
+
+      const heroH = isExtraDense ? 264 : (isCompact ? 300 : (isMedium ? 344 : 370));
+      const highlightH = isExtraDense ? 195 : (isCompact ? 220 : (isMedium ? 248 : 265));
+      const ctaH = isExtraDense ? 74 : (isCompact ? 82 : 92);
+      const gap = isExtraDense ? 14 : (isCompact ? 18 : (isMedium ? 24 : 28));
       const totalGaps = (extras.length + 2) * gap;
       const extraSpace = availH - heroH - highlightH - ctaH - totalGaps;
       const extraCardH = extras.length > 0
-        ? Math.max(110, Math.min(160, Math.floor(extraSpace / extras.length)))
+        ? Math.max(96, Math.min(160, Math.floor(extraSpace / extras.length)))
         : 0;
 
       const totalBlockH = heroH + extras.length * extraCardH + highlightH + ctaH + totalGaps;
@@ -1855,19 +1917,34 @@ PREÇO: R$ 45,00`;
       ctx.lineTo(divX, y + h - 22);
       ctx.stroke();
 
-      // Label & Value
+      // Label & Value (with automatic 2-line wrap fallback for long notes)
       const textX = divX + 34;
       const textMaxW = w - (textX - x) - 34;
-      const labelSize = h <= 122 ? 20 : 23;
-      const valMaxSize = h <= 122 ? 38 : 44;
+      const labelSize = h <= 112 ? 18 : (h <= 128 ? 20 : 23);
+      const valMaxSize = h <= 112 ? 34 : (h <= 128 ? 38 : 44);
+      const upperVal = value.toUpperCase();
 
-      ctx.font = `700 ${labelSize}px 'Montserrat', sans-serif`;
-      ctx.fillStyle = pal.labelColor;
-      ctx.textAlign = 'left';
-      ctx.textBaseline = 'middle';
-      ctx.fillText(label.toUpperCase(), textX, y + h * 0.30);
+      ctx.font = `800 26px 'Montserrat', sans-serif`;
+      const needsTwoLines = ctx.measureText(upperVal).width > textMaxW && upperVal.includes(' ');
 
-      drawAutoFitText(ctx, value.toUpperCase(), textX, y + h * 0.67, textMaxW, valMaxSize, 24, '800', pal.valueColor, 'left');
+      if (needsTwoLines) {
+        ctx.font = `700 ${labelSize}px 'Montserrat', sans-serif`;
+        ctx.fillStyle = pal.labelColor;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label.toUpperCase(), textX, y + h * 0.24);
+
+        const wrapFont = h <= 112 ? 23 : 27;
+        drawWrappedTwoLineText(ctx, upperVal, textX, y + h * 0.55, textMaxW, wrapFont, 18, '800', pal.valueColor);
+      } else {
+        ctx.font = `700 ${labelSize}px 'Montserrat', sans-serif`;
+        ctx.fillStyle = pal.labelColor;
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label.toUpperCase(), textX, y + h * 0.30);
+
+        drawAutoFitText(ctx, upperVal, textX, y + h * 0.67, textMaxW, valMaxSize, 22, '800', pal.valueColor, 'left');
+      }
     }
 
     function drawHeroRouteCard(ctx, x, y, w, h, origem, destino, pal) {
@@ -2192,6 +2269,24 @@ PREÇO: R$ 45,00`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText('$', 0, 2 * s);
+      } else if (type === 'info') {
+        // Clean stroked Info icon (no filled circle background)
+        ctx.lineWidth = 3.6 * s;
+        ctx.beginPath();
+        ctx.arc(0, 0, 18 * s, 0, Math.PI * 2);
+        ctx.stroke();
+
+        // Dot of "i"
+        ctx.beginPath();
+        ctx.arc(0, -7.5 * s, 2.4 * s, 0, Math.PI * 2);
+        ctx.fill();
+
+        // Stem of "i"
+        ctx.lineWidth = 4.2 * s;
+        ctx.beginPath();
+        ctx.moveTo(0, -1 * s);
+        ctx.lineTo(0, 10 * s);
+        ctx.stroke();
       } else if (type === 'whatsapp') {
         // Clean stroke-only WhatsApp chat outline + phone handset
         ctx.lineWidth = 3.4 * s;
@@ -2250,6 +2345,47 @@ PREÇO: R$ 45,00`;
       ctx.textAlign = align;
       ctx.textBaseline = 'middle';
       ctx.fillText(text, x, y);
+    }
+
+    function drawWrappedTwoLineText(ctx, text, x, firstLineY, maxW, maxFont, minFont, weight, color) {
+      let fontSize = maxFont;
+      const splitIntoTwo = (sz) => {
+        ctx.font = `${weight} ${sz}px 'Montserrat', sans-serif`;
+        const words = text.split(/\s+/);
+        let line1 = '';
+        let splitIdx = words.length;
+        for (let i = 0; i < words.length; i++) {
+          const test = line1 ? `${line1} ${words[i]}` : words[i];
+          if (ctx.measureText(test).width <= maxW || !line1) {
+            line1 = test;
+          } else {
+            splitIdx = i;
+            break;
+          }
+        }
+        const line2 = words.slice(splitIdx).join(' ');
+        return { line1, line2 };
+      };
+
+      let lines = splitIntoTwo(fontSize);
+      while (fontSize > minFont && (ctx.measureText(lines.line1).width > maxW || ctx.measureText(lines.line2).width > maxW)) {
+        fontSize -= 1;
+        lines = splitIntoTwo(fontSize);
+      }
+
+      ctx.font = `${weight} ${fontSize}px 'Montserrat', sans-serif`;
+      ctx.fillStyle = color;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'middle';
+      ctx.fillText(lines.line1, x, firstLineY);
+
+      if (lines.line2) {
+        let l2 = lines.line2;
+        while (ctx.measureText(l2).width > maxW && l2.length > 4) {
+          l2 = l2.slice(0, -2).trim() + '…';
+        }
+        ctx.fillText(l2, x, firstLineY + Math.round(fontSize * 1.18));
+      }
     }
 
     // =========================================================================
