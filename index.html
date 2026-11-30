@@ -266,7 +266,7 @@
             </div>
             <div>
               <label class="text-[11px] font-semibold text-zinc-400 block mb-1">Valor do Frete (Deixe vazio p/ Sem Valor)</label>
-              <input id="man-preco" type="text" placeholder="Ex: R$ 190,00" oninput="handleManualChange()" class="w-full bg-[#12151A] border border-[#272C36] rounded-lg px-3 py-2 text-xs text-zinc-100 focus:border-[#2E7D32] outline-none">
+              <input id="man-preco" type="text" placeholder="Ex: 180 ou 180,00" oninput="handleManualChange()" class="w-full bg-[#12151A] border border-[#272C36] rounded-lg px-3 py-2 text-xs text-zinc-100 focus:border-[#2E7D32] outline-none">
             </div>
             <div class="sm:col-span-2">
               <label class="text-[11px] font-semibold text-zinc-400 block mb-1">Informações Adicionais (Opcional)</label>
@@ -671,19 +671,31 @@ PREÇO: R$ 45,00`;
       return isNaN(n) ? null : n;
     }
 
+    function formatBRLNumber(num) {
+      const fixed = Number(num).toFixed(2);
+      const [intPart, decPart] = fixed.split('.');
+      const intFormatted = intPart.replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+      return `${intFormatted},${decPart}`;
+    }
+
     function formatDisplayPrice(rawPrice) {
-      const cleaned = cleanFormat(rawPrice).replace(/^(PRE[CÇ]O|VALOR(\s+DO\s+FRETE)?|FRETE)\s*[:\-]?\s*/i, '').trim();
+      const cleaned = cleanFormat(rawPrice)
+        .replace(/^(PRE[CÇ]O|VALOR(\s+DO\s+FRETE)?|FRETE)\s*[:\-]?\s*/i, '')
+        .replace(/^R\$\s*/i, '')
+        .trim();
       if (!cleaned) return '';
-      if (/^R\$\s*/i.test(cleaned)) {
-        return 'R$ ' + cleaned.replace(/^R\$\s*/i, '').trim();
-      }
-      const num = parseNumericPrice(cleaned);
-      if (num !== null) {
-        // Se for apenas número simples como "45,00" ou "190", prefixa R$
-        if (/^\d+(?:[.,]\d+)*$/.test(cleaned)) {
-          return 'R$ ' + cleaned;
+
+      const numMatch = cleaned.match(/\d+(?:[.,]\d+)*/);
+      if (numMatch) {
+        const num = parseNumericPrice(numMatch[0]);
+        if (num !== null) {
+          const formatted = formatBRLNumber(num);
+          const suffix = cleaned
+            .slice(numMatch.index + numMatch[0].length)
+            .replace(/^[.,:\-\s]+/, '')
+            .trim();
+          return suffix ? `R$ ${formatted} ${suffix.toUpperCase()}` : `R$ ${formatted}`;
         }
-        return 'R$ ' + cleaned;
       }
       return cleaned.toUpperCase();
     }
@@ -700,11 +712,13 @@ PREÇO: R$ 45,00`;
 
     function isPriceLine(line) {
       if (!line) return false;
-      if (isTonnageLine(line)) return false;
-      if (/^(PRE[CÇ]O|VALOR|FRETE)\s*[:\-]/i.test(line)) return true;
-      if (/R\$\s*\d/i.test(line)) return true;
-      // Número isolado com centavos tipo "45,00" ou "190,00"
-      if (/^\d{1,3}(?:\.\d{3})*,\d{2}(\s*\/.*)?$/i.test(line.trim())) return true;
+      if (isTonnageLine(line) || isContactLine(line)) return false;
+      const trimmed = line.trim();
+      if (/^(PRE[CÇ]O|VALOR(\s+DO\s+FRETE)?|FRETE)\s*[:\-]/i.test(trimmed)) return true;
+      if (/R\$\s*\d/i.test(trimmed)) return true;
+      // Número isolado com ou sem centavos (ex: "180", "45", "180,5", "180,00", "4.500", "4500", "180 / ton")
+      if (/^\d{1,3}(?:\.\d{3})*(?:[.,]\d{0,2})?(?:\s*(?:\/\s*(?:TON(?:ELADA)?S?|T\b)|(?:POR|A)\s+TON(?:ELADA)?S?))?$/i.test(trimmed)) return true;
+      if (/^\d{1,6}(?:[.,]\d{0,2})?(?:\s*(?:\/\s*(?:TON(?:ELADA)?S?|T\b)|(?:POR|A)\s+TON(?:ELADA)?S?))?$/i.test(trimmed)) return true;
       return false;
     }
 
@@ -743,6 +757,7 @@ PREÇO: R$ 45,00`;
 
     function looksLikeCityLine(line) {
       if (!line) return false;
+      if (!/[A-Za-zÀ-ÿ]/.test(line)) return false;
       if (isTonnageLine(line) || isPriceLine(line) || isVehicleLine(line) || isContactLine(line) || isLabeledLine(line) || isLikelyObsLine(line)) return false;
       if (/^[xX×]$/.test(line)) return false;
       return line.length >= 3 && line.length <= 60;
@@ -2023,7 +2038,79 @@ PREÇO: R$ 45,00`;
       const textCenterX = textAreaLeft + textAreaW / 2;
 
       drawAutoFitText(ctx, label.toUpperCase(), textCenterX, y + h * 0.27, textAreaW, 28, 18, '800', pal.highlightText, 'center');
-      drawAutoFitText(ctx, bigValue.toUpperCase(), textCenterX, y + h * 0.65, textAreaW, 86, 36, '900', pal.highlightText, 'center');
+      if (iconType === 'dollar' && /^R\$\s*\d+(?:\.\d{3})*,\d{2}/i.test(bigValue.trim())) {
+        drawFormattedPriceText(ctx, bigValue.toUpperCase(), textCenterX, y + h * 0.65, textAreaW, 88, 36, pal.highlightText);
+      } else {
+        drawAutoFitText(ctx, bigValue.toUpperCase(), textCenterX, y + h * 0.65, textAreaW, 86, 36, '900', pal.highlightText, 'center');
+      }
+    }
+
+    function drawFormattedPriceText(ctx, valueText, centerX, centerY, maxW, maxFont, minFont, color) {
+      const match = valueText.trim().match(/^(R\$\s*\d+(?:\.\d{3})*)(,\d{2})(.*)$/i);
+      if (!match) {
+        drawAutoFitText(ctx, valueText, centerX, centerY, maxW, maxFont, minFont, '900', color, 'center');
+        return;
+      }
+
+      const mainPart = match[1];
+      const centsPart = match[2];
+      const rawSuffix = (match[3] || '').trim();
+      const suffixPart = rawSuffix ? ' ' + rawSuffix : '';
+
+      const centsRatio = 0.64;
+      const suffixRatio = 0.48;
+
+      let mainFont = maxFont;
+      let centsFont = Math.round(mainFont * centsRatio);
+      let suffixFont = Math.round(mainFont * suffixRatio);
+
+      const measureParts = () => {
+        ctx.font = `900 ${mainFont}px 'Montserrat', sans-serif`;
+        const mainW = ctx.measureText(mainPart).width;
+
+        ctx.font = `800 ${centsFont}px 'Montserrat', sans-serif`;
+        const centsW = ctx.measureText(centsPart).width;
+
+        let suffixW = 0;
+        if (suffixPart) {
+          ctx.font = `800 ${suffixFont}px 'Montserrat', sans-serif`;
+          suffixW = ctx.measureText(suffixPart).width;
+        }
+        return { mainW, centsW, suffixW, totalW: mainW + centsW + suffixW };
+      };
+
+      let dims = measureParts();
+      while (dims.totalW > maxW && mainFont > minFont) {
+        mainFont -= 2;
+        centsFont = Math.round(mainFont * centsRatio);
+        suffixFont = Math.round(mainFont * suffixRatio);
+        dims = measureParts();
+      }
+
+      // Alinha os centavos menores na mesma linha de base (baseline) do valor em reais
+      ctx.font = `900 ${mainFont}px 'Montserrat', sans-serif`;
+      const m = ctx.measureText(mainPart);
+      const ascent = (m.actualBoundingBoxAscent && m.actualBoundingBoxAscent > 0) ? m.actualBoundingBoxAscent : mainFont * 0.72;
+      const descent = (m.actualBoundingBoxDescent && m.actualBoundingBoxDescent >= 0) ? m.actualBoundingBoxDescent : 0;
+      const baselineY = centerY + (ascent - descent) / 2;
+
+      let curX = centerX - dims.totalW / 2;
+      ctx.fillStyle = color;
+      ctx.textAlign = 'left';
+      ctx.textBaseline = 'alphabetic';
+
+      ctx.font = `900 ${mainFont}px 'Montserrat', sans-serif`;
+      ctx.fillText(mainPart, curX, baselineY);
+      curX += dims.mainW;
+
+      ctx.font = `800 ${centsFont}px 'Montserrat', sans-serif`;
+      ctx.fillText(centsPart, curX, baselineY);
+      curX += dims.centsW;
+
+      if (suffixPart) {
+        ctx.font = `800 ${suffixFont}px 'Montserrat', sans-serif`;
+        ctx.fillText(suffixPart, curX, baselineY);
+      }
     }
 
     function renderFooterWaveAndContacts(ctx, contacts, pal, waveHeight) {
